@@ -33,6 +33,7 @@ enum CurrencyFormatter {
         switch currency.uppercased() {
         case "CNY": return "¥"
         case "USD": return "$"
+        case "RUB": return "₽"
         default: return currency.uppercased() + " "
         }
     }
@@ -63,6 +64,21 @@ enum CurrencyFormatter {
         let number = formatter.string(from: NSNumber(value: value)) ?? String(format: "%.2f", value)
         let sym = symbol(for: currency)
         return (sym.hasSuffix(" ") || sym.count == 1) ? "\(sym) \(number)" : "\(sym)\(number)"
+    }
+
+    /// Rubles: 1 234,56 ₽
+    static func rub(_ value: Double) -> String {
+        let number = formatter.string(from: NSNumber(value: value)) ?? String(format: "%.2f", value)
+        return "\(number) ₽"
+    }
+
+    /// Exchange rate: 12,68
+    static func rate(_ value: Double) -> String {
+        let f = NumberFormatter()
+        f.numberStyle = .decimal
+        f.minimumFractionDigits = 2
+        f.maximumFractionDigits = 4
+        return f.string(from: NSNumber(value: value)) ?? String(format: "%.2f", value)
     }
 }
 
@@ -185,6 +201,8 @@ final class BalanceStore: ObservableObject {
     private let intervalKey = "refreshIntervalSeconds"
     private let autoStartKey = "autoStartInitialized"
     private let desktopWidgetKey = "showDesktopWidget"
+    private let ratesCacheKey = "sberbankRatesCache_v1"
+    private let ratesRefreshInterval: TimeInterval = 15 * 60
 
     private lazy var desktopController = DesktopWidgetController(store: self)
 
@@ -195,6 +213,10 @@ final class BalanceStore: ObservableObject {
     @Published var errorMessage: String?
     @Published var isSettingsOpen = false
     @Published var settingsError: String?
+    @Published var sberbankRates: [String: SberbankRate] = [:]
+    @Published var ratesUpdatedAt: Date?
+    @Published var ratesError: String?
+    private var isLoadingRates = false
 
     @Published var showDesktopWidget: Bool {
         didSet {
@@ -244,6 +266,12 @@ final class BalanceStore: ObservableObject {
             self.lastUpdated = cached.date
         }
 
+        if let data = defaults.data(forKey: ratesCacheKey),
+           let cachedRates = try? JSONDecoder().decode([String: SberbankRate].self, from: data) {
+            self.sberbankRates = cachedRates
+            self.ratesUpdatedAt = cachedRates.values.map(\.fetchedAt).max()
+        }
+
         configureAutoStartIfNeeded()
         scheduleTimer()
 
@@ -254,6 +282,7 @@ final class BalanceStore: ObservableObject {
         if !apiKey.isEmpty {
             Task { await refresh() }
         }
+        Task { await refreshSberbankRatesIfNeeded() }
     }
 
     private func configureAutoStartIfNeeded() {
@@ -280,6 +309,10 @@ final class BalanceStore: ObservableObject {
     var primaryInfo: BalanceInfo? {
         balance?.balance_infos.first(where: { $0.currency.uppercased() == "CNY" })
             ?? balance?.balance_infos.first
+    }
+
+    func rate(for currency: String) -> SberbankRate? {
+        sberbankRates[currency.uppercased()]
     }
 
     var menuBarText: String {
@@ -345,9 +378,30 @@ final class BalanceStore: ObservableObject {
     func refreshIfNeeded() {
         guard hasKey else { return }
         if let lastUpdated, Date().timeIntervalSince(lastUpdated) < 60, errorMessage == nil {
+            Task { await refreshSberbankRatesIfNeeded() }
             return
         }
         Task { await refresh() }
+    }
+
+    func refreshSberbankRatesIfNeeded() async {
+        if let ratesUpdatedAt, Date().timeIntervalSince(ratesUpdatedAt) < ratesRefreshInterval {
+            return
+        }
+        guard !isLoadingRates else { return }
+        isLoadingRates = true
+        defer { isLoadingRates = false }
+        do {
+            let rates = try await SberbankRatesService.fetch()
+            sberbankRates = rates
+            ratesUpdatedAt = Date()
+            ratesError = nil
+            if let data = try? JSONEncoder().encode(rates) {
+                defaults.set(data, forKey: ratesCacheKey)
+            }
+        } catch {
+            ratesError = "Курс Сбербанка недоступен"
+        }
     }
 
     func refresh() async {
@@ -357,6 +411,7 @@ final class BalanceStore: ObservableObject {
         }
         guard !isLoading else { return }
         isLoading = true
+        Task { await refreshSberbankRatesIfNeeded() }
 
         defer { isLoading = false }
 

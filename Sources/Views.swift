@@ -208,6 +208,24 @@ struct PopoverView: View {
                 .foregroundStyle(.secondary)
                 .padding(.top, -8)
 
+            if let rate = store.rate(for: info.currency), rate.buy > 0 {
+                VStack(alignment: .leading, spacing: 1) {
+                    Text("≈ \(CurrencyFormatter.rub(info.total * rate.buy))")
+                        .font(.system(.callout, design: .rounded).weight(.semibold))
+                        .monospacedDigit()
+                    Text("Курс Сбербанка: 1 \(info.currency) = \(CurrencyFormatter.rate(rate.buy)) ₽")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
+                }
+                .help("Сбербанк: покупка \(CurrencyFormatter.rate(rate.buy)) ₽, продажа \(CurrencyFormatter.rate(rate.sell)) ₽")
+            } else if store.ratesError != nil {
+                Text("Курс Сбербанка недоступен")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+            }
+
             Divider().opacity(0.5)
 
             HStack(alignment: .top) {
