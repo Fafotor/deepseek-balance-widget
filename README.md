@@ -3,6 +3,13 @@
 Нативное приложение для macOS (SwiftUI + MenuBarExtra), которое постоянно показывает
 баланс DeepSeek API в строке меню.
 
+## Скачать
+
+Готовая сборка (macOS 14+, Apple Silicon): **[DeepSeekBalance.app.zip — Releases v1.0.0](https://github.com/evgen181206-ui/deepseek-balance-widget/releases/download/v1.0.0/DeepSeekBalance.app.zip)**
+
+Распакуйте архив, перетащите `DeepSeekBalance.app` в `/Applications` и запустите
+(при первом запуске: правый клик → «Открыть», так как подпись ad-hoc).
+
 ## Возможности
 
 - Баланс всегда виден в menu bar: `✦ ¥12.34` (цвет/иконка меняются при ошибке или нулевом балансе)
