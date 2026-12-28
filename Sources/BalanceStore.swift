@@ -1,6 +1,7 @@
 import Foundation
 import Security
 import Combine
+import WidgetKit
 
 // MARK: - API Models
 
@@ -200,11 +201,8 @@ final class BalanceStore: ObservableObject {
     private let cacheKey = "cachedSnapshot"
     private let intervalKey = "refreshIntervalSeconds"
     private let autoStartKey = "autoStartInitialized"
-    private let desktopWidgetKey = "showDesktopWidget"
     private let ratesCacheKey = "sberbankRatesCache_v1"
     private let ratesRefreshInterval: TimeInterval = 15 * 60
-
-    private lazy var desktopController = DesktopWidgetController(store: self)
 
     @Published var apiKey: String = ""
     @Published var balance: BalanceResponse?
@@ -217,18 +215,6 @@ final class BalanceStore: ObservableObject {
     @Published var ratesUpdatedAt: Date?
     @Published var ratesError: String?
     private var isLoadingRates = false
-
-    @Published var showDesktopWidget: Bool {
-        didSet {
-            guard showDesktopWidget != oldValue else { return }
-            defaults.set(showDesktopWidget, forKey: desktopWidgetKey)
-            if showDesktopWidget {
-                desktopController.show()
-            } else {
-                desktopController.hide()
-            }
-        }
-    }
 
     @Published var refreshInterval: Double {
         didSet {
@@ -257,8 +243,7 @@ final class BalanceStore: ObservableObject {
         let storedInterval = defaults.double(forKey: intervalKey)
         self.refreshInterval = storedInterval > 0 ? storedInterval : 300
         self.launchAtLogin = LoginItem.isEnabled
-        self.showDesktopWidget = (defaults.object(forKey: "showDesktopWidget") as? Bool) ?? true
-        self.apiKey = KeychainStore.loadKey() ?? ""
+        self.apiKey = SharedStateStore.read()?.apiKey ?? KeychainStore.loadKey() ?? ""
 
         if let data = defaults.data(forKey: cacheKey),
            let cached = try? JSONDecoder().decode(CachedSnapshot.self, from: data) {
@@ -275,14 +260,36 @@ final class BalanceStore: ObservableObject {
         configureAutoStartIfNeeded()
         scheduleTimer()
 
-        if showDesktopWidget {
-            desktopController.show()
-        }
+        persistSharedState()
 
         if !apiKey.isEmpty {
             Task { await refresh() }
         }
         Task { await refreshSberbankRatesIfNeeded() }
+    }
+
+    private func persistSharedState() {
+        let infos = (balance?.balance_infos ?? []).map {
+            SharedBalanceInfo(
+                currency: $0.currency,
+                total_balance: $0.total_balance,
+                granted_balance: $0.granted_balance,
+                topped_up_balance: $0.topped_up_balance
+            )
+        }
+        let sharedBalance = balance.map {
+            SharedBalanceResponse(is_available: $0.is_available, balance_infos: infos)
+        }
+        let state = WidgetSharedState(
+            apiKey: hasKey ? apiKey : nil,
+            balance: sharedBalance,
+            updatedAt: lastUpdated,
+            cnyRubBuy: sberbankRates["CNY"]?.buy,
+            usdRubBuy: sberbankRates["USD"]?.buy,
+            ratesUpdatedAt: ratesUpdatedAt,
+            ratesError: ratesError
+        )
+        SharedStateStore.write(state)
     }
 
     private func configureAutoStartIfNeeded() {
@@ -363,6 +370,7 @@ final class BalanceStore: ObservableObject {
         }
         apiKey = key
         errorMessage = nil
+        persistSharedState()
         Task { await refresh() }
     }
 
@@ -373,6 +381,7 @@ final class BalanceStore: ObservableObject {
         lastUpdated = nil
         errorMessage = nil
         defaults.removeObject(forKey: cacheKey)
+        persistSharedState()
     }
 
     func refreshIfNeeded() {
@@ -399,8 +408,10 @@ final class BalanceStore: ObservableObject {
             if let data = try? JSONEncoder().encode(rates) {
                 defaults.set(data, forKey: ratesCacheKey)
             }
+            persistSharedState()
         } catch {
             ratesError = "Курс Сбербанка недоступен"
+            persistSharedState()
         }
     }
 
@@ -437,6 +448,7 @@ final class BalanceStore: ObservableObject {
                     lastUpdated = Date()
                     errorMessage = nil
                     cache(decoded)
+                    persistSharedState()
                 } catch {
                     errorMessage = "Не удалось разобрать ответ API"
                 }
@@ -463,6 +475,7 @@ final class BalanceStore: ObservableObject {
         } catch {
             errorMessage = "Ошибка: \(error.localizedDescription)"
         }
+        persistSharedState()
     }
 
     private func cache(_ response: BalanceResponse) {

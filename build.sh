@@ -19,11 +19,31 @@ swiftc \
   -framework AppKit \
   -framework Security \
   -framework Combine \
+  -framework WidgetKit \
   -o "$APP/Contents/MacOS/DeepSeekBalance" \
   "$ROOT"/Sources/*.swift
 
 echo "==> Building Info.plist"
 cp "$RES/Info.plist" "$APP/Contents/Info.plist"
+
+echo "==> Building WidgetKit extension"
+APPEX="$APP/Contents/PlugIns/DeepSeekBalanceWidget.appex"
+mkdir -p "$APPEX/Contents/MacOS"
+swiftc \
+  -O \
+  -parse-as-library \
+  -application-extension \
+  -swift-version 5 \
+  -target arm64-apple-macos14.0 \
+  -framework WidgetKit \
+  -framework SwiftUI \
+  -framework Foundation \
+  -Xlinker -e -Xlinker _NSExtensionMain \
+  -o "$APPEX/Contents/MacOS/DeepSeekBalanceWidget" \
+  "$ROOT"/Widget/Sources/*.swift
+cp "$ROOT/Widget/Resources/Info.plist" "$APPEX/Contents/Info.plist"
+xattr -cr "$APPEX" 2>/dev/null || true
+codesign --force --sign - --entitlements "$ROOT/Widget/Resources/DeepSeekBalanceWidget.entitlements" "$APPEX" >/dev/null
 
 echo "==> Building app icon"
 ICONSET="$BUILD/AppIcon.iconset"
@@ -37,6 +57,6 @@ iconutil -c icns "$ICONSET" -o "$APP/Contents/Resources/AppIcon.icns"
 
 echo "==> Signing (ad-hoc)"
 xattr -cr "$APP" 2>/dev/null || true
-codesign --force --deep --sign - "$APP" >/dev/null
+codesign --force --sign - --entitlements "$RES/DeepSeekBalance.entitlements" "$APP" >/dev/null
 
 echo "==> Built: $APP"

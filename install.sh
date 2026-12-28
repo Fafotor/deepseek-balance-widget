@@ -17,7 +17,9 @@ echo "==> Installing to $APP_DST"
 rm -rf "$APP_DST"
 ditto "$APP_SRC" "$APP_DST"
 xattr -cr "$APP_DST" 2>/dev/null || true
-codesign --force --deep --sign - "$APP_DST" >/dev/null
+codesign --force --sign - --entitlements "$ROOT/Widget/Resources/DeepSeekBalanceWidget.entitlements" "$APP_DST/Contents/PlugIns/DeepSeekBalanceWidget.appex" >/dev/null
+codesign --force --sign - --entitlements "$ROOT/Resources/DeepSeekBalance.entitlements" "$APP_DST" >/dev/null
+codesign --verify --deep --strict "$APP_DST"
 
 echo "==> Configuring launch at login"
 mkdir -p "$HOME/Library/LaunchAgents"
@@ -42,6 +44,10 @@ cat > "$PLIST" <<EOF
 </plist>
 EOF
 plutil -lint "$PLIST" >/dev/null
+
+echo "==> Registering widget extension"
+/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "$APP_DST" 2>/dev/null || true
+pluginkit -a "$APP_DST/Contents/PlugIns/DeepSeekBalanceWidget.appex" 2>/dev/null || true
 
 echo "==> Launching"
 launchctl bootstrap "gui/$(id -u)" "$PLIST"

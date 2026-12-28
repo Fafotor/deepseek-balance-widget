@@ -338,9 +338,6 @@ struct PopoverView: View {
             Toggle("Запускать при входе в систему", isOn: $store.launchAtLogin)
                 .font(.callout)
 
-            Toggle("Виджет на рабочем столе", isOn: $store.showDesktopWidget)
-                .font(.callout)
-
             if let settingsError = store.settingsError {
                 Text(settingsError)
                     .font(.caption)
